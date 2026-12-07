@@ -8,11 +8,37 @@
 > - **固件未实测**：配套 `CH32V003F4P6` 裸机固件与上位机 Python 遥测脚本均已完成 RISC-V (`rv32ec_zicsr/ilp32e`) 实编译与静态校验，但**未在真实芯片/板卡上烧录验证**（如 `WS2812B-2020` 脉冲宽度、I2C 波形、过流阈值等可能需在首板调测时微调）。
 > - **自担风险与安全操作**：复刻前请务必自行复核原理图、BOM 封装、极性与隔离间距；**首次上电及短路/倒灌/过压验证严禁直接连接主力电脑**，请务必使用带限流保护的台式可调电源！本项目按 MIT 协议以“现状（AS-IS）”提供，不附带任何明示或暗示担保。
 
-**CK-LAB SafeHub** 包含三套同系列、共引脚映射的 4 口安全型 USB Hub（基于 **KiCad 10.0.6** 完整设计），配套一套统一的 **`CH32V003F4P6` 裸机管控固件** 与 **Python 串口实时遥测工具**：
+**一句话定位**：**一块放在电脑和实验开发板之间的“USB 保险丝 + 隔离盾 + 电流表”**——专门防止调电路时一次手滑，把几千上万块的主力笔记本 USB 口甚至主板直接带走。
 
-1. **[`SafeHub-5G`](hardware/SafeHub-5G/)** — 5Gbps USB 3.2 Gen 1 高速防倒灌/过压保护版（共地架构）
-2. **[`SafeHub-Iso480`](hardware/SafeHub-Iso480/)** — 480Mbps USB 2.0 旗舰加强电气隔离版（`5.7kVrms / 6kVDC`）
-3. **[`SafeHub-Iso480-CN`](hardware/SafeHub-Iso480-CN/)** — 480Mbps USB 2.0 国产低成本电气隔离版（`1.5kVrms / 1.5kVDC`，净 BOM ~¥38–48）
+---
+
+## 为什么要做 SafeHub？它有什么用？
+
+做嵌入式、画 PCB、玩机器人/电机/电源调试的人，几乎都踩过普通几十块钱 USB Hub 的坑：**普通 Hub 内部 4 个口的 5V 电源和地线往往直接并联到电脑主板**，既没有防倒灌，也没有独立限流和电气隔离，平时接 U 盘没问题，一上实验台就容易翻车：
+
+| 常见翻车现场 | 普通 USB Hub 会怎样 | **SafeHub 怎么解决** |
+| :--- | :--- | :--- |
+| **开发板外接 5V/电池，又插着 USB 调串口** | 外部电源直接**反向倒灌**进电脑 USB 口，轻则电脑无法关机/重启，重则烧主板供电 | **硬件真防倒灌**（`TPS25947` 背靠背 MOS / `LM66100` 理想二极管）+ **黄灯预警** |
+| **新焊接的 PCB 首次上电短路 / 过流** | 整台 Hub 拉死，同 hub 上的调试器、逻辑分析仪全掉线，甚至电脑黑屏保护 | **单口独立精准限流 + 故障红灯锁存**（`1.45A–1.49A`），**只断故障那一口，另外 3 口照常工作**，排障后按一下对应按键恢复 |
+| **只想传串口/烧录数据，不想给外供电板卡再供 5V** | 只能自己剪 USB 线里的红线（或贴胶带遮 VBUS 引脚），非常折腾 | **每口独立实体按键一键切「仅数据模式」（蓝灯）**：切断 VBUS 供电，保留 USB 数据通信；支持 **`B1+B4` 同按 2 秒一键全口断电** |
+| **手滑把 12V/15V 搭到板子电源或 `D+/D−` 上** | 高压顺着数据线直冲电脑 CPU/PCH | `SafeHub-5G` / `SafeHub-Iso480` 配备 `TPD2S703-Q1`，支持 **`D+/D−` 最高 18V 直流过压切断** *(注：低价版 `-CN` 仅含 ESD，无 18V 持续直流耐压)* |
+| **调电机驱动 / 开关电源 / 示波器共地干扰** | PC 地线与实验地线形成**地环路**，串口乱码、ADC 狂抖、逻辑分析仪断连，严重时炸机 | **隔离版（`Iso480` / `Iso480-CN`）在 PC 与 4 个下行口之间完全电气隔离**（全 4 层无铜隔离沟 + 铣槽），彻底切断地环路，还支持**480Mbps 高速**（普通 `ADuM3160` 隔离棒只有 12Mbps，带不动高速逻辑分析仪/摄像头） |
+| **想知道板子待机/满载吃多少电流** | 还得额外串 USB 电流表，4 个口插满根本看不过来 | **双 `INA3221` 6 通道实时遥测**（4 口电压/双向电流 + 总输入 + 外部 DC），接 `J3` 串口运行 [`safehub_monitor.py`](tools/safehub_monitor.py) 直接在终端看表并录 CSV |
+
+### 典型适用人群与场景
+- **嵌入式 / 单片机开发者**（ESP32 / STM32 / Linux 开发板同时外接供电 + USB 串口/下载器调试）
+- **硬件 / PCB 工程师**（新打样板卡首轮通电防短路连坐、高速 480M 逻辑分析仪/调试器隔离防干扰）
+- **电机 / 机器人 / 电源玩家**（消除大电流地弹与地环路噪声，保护主力笔记本）
+- **高校电子实验室 / 创客空间**（防止学生接错线烧毁机房电脑，一眼通过 RGB 灯判断各口状态）
+
+### 一句话选型（三款怎么选）
+1. **[`SafeHub-5G`](hardware/SafeHub-5G/)** — 要接 **USB 3.0 移动硬盘 / 高速采集卡（5Gbps）**、只需防倒灌 + 18V 过压保护、不需要隔离地 → 选它。
+2. **[`SafeHub-Iso480`](hardware/SafeHub-Iso480/)** — 预算充足、调 **高压电源/电机/机器人**、需要 **5.7kVrms 加强隔离 + 18V `D+/D−` 过压保护** → 选它。
+3. **[`SafeHub-Iso480-CN`](hardware/SafeHub-Iso480-CN/)** — 想用 **最低物料成本（净 BOM ~¥38–48）** 获得 **480Mbps 基本隔离（1.5kVrms）+ 4 口独立断电/防倒灌/电流监测**，用于日常 5V 嵌入式开发 → 选它（易焊封装为主，支持空贴 `INA3221`）。
+
+> *(补充：隔离版为 **PC 初级侧 ↔ 实验次级侧** 隔离，Port 1–4 彼此共用隔离次级地 `GND`，不是 4 口互相隔离。)*
+
+**本项目配套内容**：三套同系列、共引脚映射的 **KiCad 10.0.6** 完整工程，外加一套统一的 **`CH32V003F4P6` 裸机管控固件** 与 **Python 串口实时遥测工具**。
 
 ---
 
@@ -141,7 +167,9 @@ CK-LAB-SafeHub/
 
 ## English Summary
 
-**CK-LAB SafeHub** is a family of three open-source, 4-port protected / galvanically isolated USB hubs designed in **KiCad 10**, accompanied by a unified zero-dependency **CH32V003F4P6** RISC-V bare-metal firmware and a Python serial telemetry monitor.
+**CK-LAB SafeHub** is a family of three open-source, 4-port protected / galvanically isolated USB hubs designed in **KiCad 10**, built to sit between your laptop and embedded hardware under test so a single wiring mistake, shorted prototype PCB, external power backfeed, or ground loop doesn't fry your host USB port or knock all other debuggers offline.
+
+- **What it does**: Per-port current limiting & fault latch (1.45–1.49 A), true reverse-current blocking (backfeed protection), one-button **Data-Only mode** (cuts VBUS while keeping USB data connected — no more taped pins or cut red wires), up to **18 V DC D+/D− OVP** (`5G` / `Iso480`), **480 Mbps galvanic isolation** (`Iso480` / `Iso480-CN` — 40× faster than classic 12 Mbps `ADuM3160` isolators), dual `INA3221` voltage/current telemetry, WS2812B per-port status LEDs, and a unified zero-dependency **CH32V003F4P6** RISC-V firmware + Python serial dashboard.
 
 > **⚠️ DISCLAIMER — UNTESTED ON REAL HARDWARE:** Due to high single-unit prototyping costs (4-layer `>100×100 mm` PCB + low-volume assembly), this project was shelved and released open-source **as-is**. While all three KiCad designs pass strict `0` ERC / `0` DRC (with `--schematic-parity`) checks and all three firmware targets compile cleanly (`-Wall -Wextra -Werror`, pure RV32EC), **the author has NOT fabricated or tested any physical boards or run the firmware on silicon**. Verify everything carefully and use a current-limited bench power supply before connecting any real computer.
 
