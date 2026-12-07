@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "SafeHub_Iso480_Custom")(type "KiCad")(uri "${KIPRJMOD}/libs/SafeHub_Iso480_Custom.kicad_sym")(options "")(descr "SafeHub-Iso480 Custom Symbols"))
+)

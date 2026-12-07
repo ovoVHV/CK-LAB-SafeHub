@@ -1,0 +1,60 @@
+name: Build CH32V003 Firmware & Validate Tools
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install xPack riscv-none-elf-gcc
+        run: |
+          VER="14.2.0-3"
+          URL="https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v${VER}/xpack-riscv-none-elf-gcc-${VER}-linux-x64.tar.gz"
+          curl -fsSL "$URL" -o toolchain.tar.gz
+          tar -xzf toolchain.tar.gz -C /tmp
+          echo "/tmp/xpack-riscv-none-elf-gcc-${VER}/bin" >> "$GITHUB_PATH"
+
+      - name: Build all 3 SafeHub board targets
+        run: |
+          riscv-none-elf-gcc --version
+          make -C firmware/safehub_ch32v003 all
+
+      - name: Verify strict RV32EC compliance & HEX base address
+        run: |
+          python3 - <<'EOF'
+          import os, re
+          bdir = "firmware/safehub_ch32v003/build"
+          bad_insns = re.compile(r'\t(mul|mulh|mulhsu|mulhu|div|divu|rem|remu|lr\.|sc\.|amo|flw|fsw|fadd)\b')
+          bad_regs  = re.compile(r'\b(a6|a7|s2|s3|s4|s5|s6|s7|s8|s9|s10|s11|t3|t4|t5|t6|x1[6-9]|x2[0-9]|x3[01])\b')
+          for slug in ("safehub_5g", "safehub_iso480", "safehub_iso480_cn"):
+              lst = open(os.path.join(bdir, f"{slug}.lst"), encoding="utf-8").read().splitlines()
+              insns = [ln for ln in lst if re.match(r'^\s+[0-9a-f]+:\s+[0-9a-f]+\s+\t', ln)]
+              assert not [ln for ln in insns if bad_insns.search(ln)], f"Illegal ext insn in {slug}"
+              assert not [ln for ln in insns if bad_regs.search(ln.split('#')[0])], f"Illegal reg in {slug}"
+              hex1 = open(os.path.join(bdir, f"{slug}.hex"), encoding="utf-8").readline().strip()
+              assert hex1 == ":020000040800F2", f"Unexpected HEX header in {slug}: {hex1}"
+              size = os.path.getsize(os.path.join(bdir, f"{slug}.bin"))
+              assert size <= 16384, f"Flash overflow in {slug}: {size}"
+              print(f"OK {slug}: {len(insns)} insns, {size} bytes / 16384")
+          EOF
+
+      - name: Smoke-test Python telemetry monitor
+        run: |
+          python3 tools/safehub_monitor.py --demo --demo-frames 3 --no-clear --csv /tmp/demo.csv
+          wc -l /tmp/demo.csv
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: safehub-ch32v003-firmware-untested
+          path: |
+            firmware/safehub_ch32v003/build/*.bin
+            firmware/safehub_ch32v003/build/*.hex
+            firmware/safehub_ch32v003/build/*.elf

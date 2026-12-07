@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "Galvanic_Isolation_Barrier_6mm"
+	(constraint clearance (min 6.0mm))
+	(condition "(A.NetClass == 'HOST_PRIMARY' || A.NetClass == 'HOST_USB_90OHM') && (B.NetClass != 'HOST_PRIMARY' && B.NetClass != 'HOST_USB_90OHM') && B.Net != ''")
+)
